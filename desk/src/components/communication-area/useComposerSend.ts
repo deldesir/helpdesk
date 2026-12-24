@@ -1,4 +1,4 @@
-import { useDevice } from "@/composables";
+import { isMac } from "@helpdesk/shared/utils";
 import { useScreenSize } from "@/composables/screen";
 import { useAuthStore } from "@/stores/auth";
 import { useUserStore } from "@/stores/user";
@@ -10,7 +10,6 @@ import type {
   EmailPayload,
   Recipient,
 } from "@framework/ui/components/Composer/index.ts";
-import { useOnboarding } from "@framework/ui";
 import { createResource, dayjs, toast } from "frappe-ui";
 import { showCommentBox, showEmailBox } from "@/pages/ticket/modalStates";
 import { computed, type Ref } from "vue";
@@ -41,9 +40,7 @@ export function useComposerSend(options: {
   onCommentFailed: () => void;
 }) {
   const { doctype, ticketId, drafts, uploads, outgoingEmails } = options;
-  const { isMac } = useDevice();
   const { isMobileView } = useScreenSize();
-  const { updateOnboardingStep } = useOnboarding("helpdesk") ?? {};
   const authStore = useAuthStore();
   const { getUser } = useUserStore();
 
@@ -89,9 +86,6 @@ export function useComposerSend(options: {
       resolvePending(pendingEmail, "email", res);
       pendingEmail = null;
       options.onEmailSent();
-      if (authStore.isManager) {
-        updateOnboardingStep?.("reply_on_ticket");
-      }
     },
     onError: () => {
       toast.error(__("Could not send the reply"));
@@ -108,9 +102,6 @@ export function useComposerSend(options: {
       pendingComment = null;
       capture("comment_added");
       options.onCommentSent();
-      if (authStore.isManager) {
-        updateOnboardingStep?.("comment_on_ticket");
-      }
     },
     onError: () => {
       toast.error(__("Could not add the comment"));
@@ -149,8 +140,10 @@ export function useComposerSend(options: {
 
     const emails = (list: Recipient[]) => list.map((r) => r.email);
     pendingEmail?.drop();
-    pendingEmail = addPendingRow("email", payload.from || authStore.userId, {
-      sender: payload.from || authStore.userId,
+    const sender =
+      payload.from || (getUser(authStore.userId)?.email ?? authStore.userId);
+    pendingEmail = addPendingRow("email", sender, {
+      sender,
       to: emails(to).join(", "),
       cc: emails(cc).join(", "),
       bcc: emails(bcc).join(", "),

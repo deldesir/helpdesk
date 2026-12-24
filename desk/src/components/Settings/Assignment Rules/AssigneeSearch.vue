@@ -65,7 +65,7 @@
                       {{ user.agent_name }}
                     </div>
                     <div class="text-ink-gray-6 truncate">
-                      {{ user.user }}
+                      {{ user.email }}
                     </div>
                   </div>
                 </div>
@@ -110,7 +110,10 @@ import {
 } from "@headlessui/vue";
 import { Avatar, Popover } from "frappe-ui";
 import { computed, inject, Ref, ref } from "vue";
-import { setActiveSettingsTab } from "../settingsModal";
+import {
+  disableSettingModalOutsideClick,
+  setActiveSettingsTab,
+} from "../settingsModal";
 import { useAgentStore } from "@/stores/agent";
 import { onMounted } from "vue";
 import { __ } from "@/translation";
@@ -141,7 +144,7 @@ const users = computed(() => {
     const isEmail = val.includes("@") || val.includes(".");
     filteredAgents = filteredAgents.filter((user) => {
       if (isEmail) {
-        return user.user?.toLowerCase().includes(val);
+        return user.email?.toLowerCase().includes(val);
       } else {
         return user.agent_name?.toLowerCase().includes(val);
       }
@@ -166,6 +169,8 @@ const inviteAgents = () => {
         "Are you sure you want to leave? Unsaved changes will be lost."
       ),
       onConfirm: () => {
+        // The user already agreed to drop the edits, so the tab switch must not ask again.
+        disableSettingModalOutsideClick.value = false;
         setActiveSettingsTab("Invite Agents");
       },
     };

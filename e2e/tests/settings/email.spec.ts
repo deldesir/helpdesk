@@ -24,7 +24,7 @@ test("a new custom account goes back to the tiles from its form, submits with En
   await custom.click();
   await dialog.getByRole("textbox", { name: "Account name" }).fill(name);
   await dialog.getByRole("textbox", { name: "Email address" }).fill(`e2e-add-${uid()}@example.com`);
-  await dialog.getByLabel("Password").fill("secret");
+  await dialog.getByRole("textbox", { name: "Password" }).fill("secret");
   await dialog.getByRole("textbox", { name: "Account name" }).press("Enter");
   await expect(dialog.getByRole("alert")).toHaveText("Pick an email domain or enter the server settings");
   await expect(dialog.getByRole("combobox", { name: "Email domain" })).toBeFocused();
@@ -90,8 +90,7 @@ test("an unsaved new account keeps Settings open, and switching to another scree
   await expect(accountName).toHaveValue(name);
 
   const teams = dialog.getByRole("button", { name: "Teams", exact: true });
-  // SettingsModal's always-mounted confirm stays under the aria-hidden that opening Settings set.
-  const confirm = page.getByRole("dialog", { name: "Unsaved changes", includeHidden: true });
+  const confirm = page.getByRole("dialog", { name: "Unsaved changes" });
   await teams.click();
   await expect(confirm).toContainText("Are you sure you want to change tabs? Unsaved changes will be lost.");
   await page.keyboard.press("Escape");
@@ -261,14 +260,14 @@ test("an admin links and unlinks an outgoing email account", async ({ page, api 
 
 test("a plain agent links an outgoing email account", async ({ page, api }) => {
   const email = `e2e-link-${uid()}@example.com`;
-  await createThrowawayAgent(api, email, PASSWORD);
+  const agent = await createThrowawayAgent(api, email, PASSWORD);
   await page.context().clearCookies();
   await page.request.post("/api/method/login", { form: { usr: email, pwd: PASSWORD } });
   await page.goto("/helpdesk/tickets");
   const dialog = await openSettings(page, / Profile$/);
   await dialog.getByRole("button", { name: "Configure" }).click();
   await linkEmailAccount(page, dialog);
-  await expect.poll(() => linkedAccounts(api, email)).toEqual(["E2E Support"]);
+  await expect.poll(() => linkedAccounts(api, agent.user)).toEqual(["E2E Support"]);
 });
 
 async function linkEmailAccount(page: Page, dialog: Locator) {

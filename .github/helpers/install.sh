@@ -43,11 +43,12 @@ sed -i 's/schedule:/# schedule:/g' Procfile
 sed -i 's/socketio:/# socketio:/g' Procfile
 sed -i 's/redis_socketio:/# redis_socketio:/g' Procfile
 
+# get-app builds Studio apps (erpnext's, helpdesk's portal) with frappe's Studio
+# toolchain, which --skip-assets left without its node_modules
+(cd apps/frappe/studio/frontend && yarn install --frozen-lockfile)
 bench get-app erpnext --branch "develop"
 bench get-app telephony
-# get-app builds helpdesk's Studio portal with frappe's Studio toolchain,
-# which --skip-assets left without its node_modules
-(cd apps/frappe/studio/frontend && yarn install --frozen-lockfile)
+bench get-app https://github.com/frappe/whatsapp --branch develop
 bench get-app helpdesk "${GITHUB_WORKSPACE}"
 bench setup requirements --dev
 
@@ -58,4 +59,5 @@ bench --site test_site reinstall --yes
 
 bench --verbose --site test_site install-app erpnext
 bench --verbose --site test_site install-app telephony
+bench --verbose --site test_site install-app whatsapp
 bench --verbose --site test_site install-app helpdesk

@@ -168,7 +168,6 @@
               <DatePicker
                 v-model="slaData.start_date"
                 variant="subtle"
-                placeholder="11/01/2025"
                 class="w-full"
                 id="from_date"
                 @update:model-value="validateSlaData('start_date')"
@@ -185,7 +184,6 @@
               <DatePicker
                 v-model="slaData.end_date"
                 variant="subtle"
-                placeholder="25/12/2025"
                 class="w-full"
                 id="to_date"
                 @update:model-value="validateSlaData('end_date')"
@@ -266,7 +264,7 @@
           </div>
         </div>
         <hr class="my-8" />
-        <SlaHolidays />
+        <SlaWorkSchedule />
       </div>
     </template>
   </SettingsLayoutBase>
@@ -305,17 +303,14 @@ import {
 } from "frappe-ui";
 import { inject, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import SlaAssignmentConditions from "./SlaAssignmentConditions.vue";
-import SlaHolidays from "./SlaHolidays.vue";
+import SlaWorkSchedule from "./SlaWorkSchedule.vue";
 import SlaPriorityList from "./SlaPriorityList.vue";
 import SlaStatusList from "./SlaStatusList.vue";
 import { disableSettingModalOutsideClick } from "../settingsModal";
-import { useOnboarding } from "@framework/ui";
 import { __ } from "@/translation";
 import SettingsLayoutBase from "@/components/layouts/SettingsLayoutBase.vue";
 import { SlaPolicyListResourceSymbol } from "@/types";
 import { HDServiceLevelAgreement } from "@/types/doctypes";
-
-const { updateOnboardingStep } = useOnboarding("helpdesk") ?? {};
 
 const showConfirmDialog = ref({
   show: false,
@@ -458,7 +453,6 @@ const createSla = () => {
           doctype: "HD Service Level Agreement",
           name: data.name,
         });
-        updateOnboardingStep?.("setup_sla", true);
       },
     }
   );

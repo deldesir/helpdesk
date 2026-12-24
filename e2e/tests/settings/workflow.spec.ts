@@ -1,6 +1,5 @@
 import {
   expect,
-  skipGettingStarted,
   test,
   uid,
   usePersona,
@@ -22,11 +21,17 @@ usePersona("admin");
 test("an SLA policy is created with targets and working hours, then made default", async ({ page, api }) => {
   const name = `E2E SLA ${uid()}`;
   const previousDefault = await api.exists(SLA, { default_sla: 1 });
+  const hours = await api.insert("HD Working Hours", {
+    working_hours_name: `E2E Hours ${uid()}`,
+    hours: [{ workday: "Monday", start_time: "09:00:00", end_time: "17:00:00" }],
+  });
   try {
     await page.goto("/helpdesk/tickets");
     const dialog = await openSettings(page, "SLA Policies");
     await dialog.getByRole("button", { name: "New" }).click();
     await dialog.getByRole("textbox", { name: /^Name/ }).fill(name);
+    await dialog.getByRole("group", { name: "Working hours" }).getByRole("button", { name: "Select working hours" }).click();
+    await page.getByRole("menuitem", { name: hours.name }).click();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
 
     await expect.poll(() => api.exists(SLA, { name })).toBeTruthy();
@@ -34,7 +39,7 @@ test("an SLA policy is created with targets and working hours, then made default
     // Not a fixed list: other runs may have added priorities.
     const priorities = await api.list("HD Ticket Priority", { fields: ["name"], limit: 0 });
     expect(sla.priorities.map((row) => row.priority).sort()).toEqual(priorities.map((row) => row.name).sort());
-    expect(sla.support_and_resolution).toHaveLength(5);
+    expect(sla.working_hours.map((row) => row.working_hours)).toEqual([hours.name]);
 
     await dialog.getByRole("checkbox", { name: "Set as default SLA" }).check();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -43,6 +48,7 @@ test("an SLA policy is created with targets and working hours, then made default
   } finally {
     if (previousDefault) await api.update(SLA, previousDefault, { default_sla: 1 });
     if (await api.exists(SLA, { name })) await api.delete(SLA, name);
+    await api.delete("HD Working Hours", hours.name);
   }
 });
 
@@ -75,7 +81,7 @@ test("a business holiday list is created with a holiday", async ({ page, api }) 
 test("an assignment rule for a team auto-assigns and notifies", async ({ page, api }) => {
   const team = `E2E Rule Team ${uid()}`;
   const rule = `E2E Rule ${uid()}`;
-  await api.insert("HD Team", { team_name: team, users: [{ user: personas.agent.email }] });
+  await api.insert("HD Team", { team_name: team, users: [{ user: (await api.userId(personas.agent.email)) }] });
   let ticket: { name: string } | undefined;
   try {
     await page.goto("/helpdesk/tickets");
@@ -98,9 +104,9 @@ test("an assignment rule for a team auto-assigns and notifies", async ({ page, a
       ticket = await api.insert("HD Ticket", { subject: `Routed ${uid()}`, description: "x", agent_group: team });
     await expect
       .poll(async () => (await assignees(api, ticket!.name)) || "")
-      .toContain(personas.agent2.email);
+      .toContain((await api.userId(personas.agent2.email)));
     await expect
-      .poll(() => api.exists("Notification Log", { for_user: personas.agent2.email, document_name: ticket!.name }))
+      .poll(async () => api.exists("Notification Log", { for_user: (await api.userId(personas.agent2.email)), document_name: ticket!.name }))
       .toBeTruthy();
   } finally {
     if (await api.exists("Assignment Rule", { name: rule })) await api.delete("Assignment Rule", rule);
@@ -203,7 +209,7 @@ test("general settings update the brand name and ticket toggles", async ({ page,
     await expect.poll(() => setting(api, "enable_comment_reactions")).toBe(before.enable_comment_reactions ? 0 : 1);
 
     await page.reload();
-    await expect(page.getByRole("button", { name: new RegExp(`^${brand} `) })).toBeVisible();
+    await expect(page.getByRole("button", { name: brand, exact: true })).toBeVisible();
   } finally {
     await restore();
   }
@@ -230,9 +236,8 @@ test.describe("preferences", () => {
 
   test("language and timezone preferences persist", async ({ page, api }) => {
     const email = `e2e-prefs-${uid()}@example.com`;
-    await createThrowawayAgent(api, email, PASSWORD);
+    const agent = await createThrowawayAgent(api, email, PASSWORD);
     await page.request.post("/api/method/login", { form: { usr: email, pwd: PASSWORD } });
-    await skipGettingStarted(page, email);
 
     await page.goto("/helpdesk/tickets");
     const dialog = await openSettings(page, "Preferences");
@@ -248,8 +253,8 @@ test.describe("preferences", () => {
     await page.getByRole("option", { name: "Europe/Berlin" }).click();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
 
-    await expect.poll(async () => (await api.get("User", email)).time_zone).toBe("Europe/Berlin");
-    expect((await api.get("User", email)).language).toBe("sv");
+    await expect.poll(async () => (await api.get("User", agent.user)).time_zone).toBe("Europe/Berlin");
+    expect((await api.get("User", agent.user)).language).toBe("sv");
   });
 });
 

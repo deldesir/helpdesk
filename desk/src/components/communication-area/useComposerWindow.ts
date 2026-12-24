@@ -1,5 +1,5 @@
 import { showCommentBox, showEmailBox } from "@/pages/ticket/modalStates";
-import { onClickOutside, useStorage } from "@vueuse/core";
+import { onClickOutside, useEventListener } from "@vueuse/core";
 import type { WindowMode } from "frappe-ui/experimental";
 import { computed, nextTick, ref, watch, type Ref } from "vue";
 import { useDockedResize } from "./useDockedResize";
@@ -28,10 +28,15 @@ const IGNORED_SELECTORS = [
   "[data-grammarly-part]",
 ];
 
+const OPEN_MENU = "[data-slot='content'][data-state='open']";
+// mentions, slash commands, link and table pickers; mounted only while open
+const EDITOR_POPUP = ".editor-popover";
+const OPEN_POPUP = `${OPEN_MENU}, ${EDITOR_POPUP}`;
+
 /**
  * Whether the composer window is open, docked or floating, and how it moves
- * between those: remembered across reloads, docked on mobile, collapsed to the
- * pill on Escape or an outside click.
+ * between those: always opens docked, collapsed to the pill on Escape or an
+ * outside click.
  */
 export function useComposerWindow(options: {
   ticketId: string;
@@ -39,12 +44,12 @@ export function useComposerWindow(options: {
   pill: Ref<HTMLElement | null>;
   root: Ref<HTMLElement | null>;
   column: Ref<HTMLElement | null>;
+  onReopen: () => void;
 }) {
-  const { ticketId, isMobileView, pill, root, column } = options;
+  const { ticketId, isMobileView, pill, root, column, onReopen } = options;
 
   const windowOpen = computed(() => showEmailBox.value || showCommentBox.value);
   const windowMode = ref<WindowMode>("docked");
-  const lastWindowMode = useStorage<WindowMode>("composerWindowMode", "docked");
 
   // a closed composer must not restore as floating
   const savedWindow = localStorage.getItem(WINDOW_STORAGE_KEY);
@@ -62,6 +67,7 @@ export function useComposerWindow(options: {
     column,
     root,
     onCollapse: closeComposer,
+    onReopen,
   });
 
   useModeTransition(
@@ -74,15 +80,10 @@ export function useComposerWindow(options: {
     () => tabsKey.value++
   );
 
-  // preserve last state while reopening
+  // reset on close, so a reopen is docked unless popOut asks for floating
   watch(windowOpen, (open) => {
-    if (!open) {
-      lastWindowMode.value = windowMode.value;
-      windowMode.value = "docked";
-      return;
-    }
-    windowMode.value = isMobileView.value ? "docked" : lastWindowMode.value;
-    if (windowMode.value === "docked") nextTick(docked.growFromPill);
+    if (!open) windowMode.value = "docked";
+    else if (windowMode.value === "docked") nextTick(docked.growFromPill);
   });
 
   // if mobile view switch to docked
@@ -98,14 +99,15 @@ export function useComposerWindow(options: {
   }
 
   function popOut() {
-    lastWindowMode.value = "floating";
     windowMode.value = "floating";
   }
 
   //handles unexpected closing in case a popover is open
   function onEscape(event: KeyboardEvent) {
+    // the editor closes its own popups
+    if (document.querySelector(EDITOR_POPUP)) return;
     event.stopPropagation();
-    if (!document.querySelector("[data-slot='content'][data-state='open']")) {
+    if (!document.querySelector(OPEN_MENU)) {
       collapseToPill();
       return;
     }
@@ -124,12 +126,22 @@ export function useComposerWindow(options: {
     return Boolean(target?.closest?.(IGNORED_SELECTORS.join(", ")));
   }
 
+  // A popup closes on pointerdown, before the outside click lands: check both moments.
+  let popupOpenOnPress = false;
+  useEventListener(
+    window,
+    "pointerdown",
+    () => (popupOpenOnPress = Boolean(document.querySelector(OPEN_POPUP))),
+    { capture: true }
+  );
+
   onClickOutside(
     root,
     (event) => {
       // only the docked composer closes on outside clicks, a floating one sits outside the page flow
-      if (windowMode.value !== "docked") return;
+      if (!windowOpen.value || windowMode.value !== "docked") return;
       if (docked.justResized.value) return;
+      if (popupOpenOnPress || document.querySelector(OPEN_POPUP)) return;
       if (isIgnored(event)) return;
       docked.shrinkToPill();
     },

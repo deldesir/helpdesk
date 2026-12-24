@@ -4,8 +4,19 @@
     class="max-sm:w-screen"
     :class="{ 'cursor-ns-resize': isResizing }"
   >
+    <!-- the WhatsApp tab replies from its own open box -->
+    <div v-if="inConversation && whatsapp?.enabled" class="bg-surface-white">
+      <WhatsAppReplyBox
+        ref="inlineReplyBoxRef"
+        :whatsapp="whatsapp"
+        @sent="emit('update')"
+      />
+    </div>
     <!-- minimized pill, the default state, opens the composer window -->
-    <div v-show="!windowOpen" class="flex items-center gap-2 px-4 py-3">
+    <div
+      v-show="!windowOpen && !inConversation"
+      class="flex items-center gap-2 px-5 py-3"
+    >
       <div
         ref="pillRef"
         role="button"
@@ -35,7 +46,10 @@
           </template>
         </Button>
       </div>
-      <div class="flex shrink-0 rounded-6 bg-surface-elevation-2 p-1 shadow-md">
+      <div
+        v-if="!commentOnly"
+        class="flex shrink-0 rounded-6 bg-surface-elevation-2 p-1 shadow-md"
+      >
         <Button
           variant="ghost"
           class="group hover:bg-transparent active:bg-transparent"
@@ -61,7 +75,7 @@
       :enter-from-class="isResizing ? '' : 'opacity-0'"
       @leave="(_, done) => done()"
     >
-      <div v-show="windowOpen" class="px-4 pb-3">
+      <div v-show="windowOpen" class="px-[9px] pb-3">
         <FloatingWindow
           v-model:mode="windowMode"
           :storage-key="WINDOW_STORAGE_KEY"
@@ -88,7 +102,15 @@
               >
                 <span class="h-1 w-10 rounded-full bg-surface-gray-4" />
               </div>
+              <!-- a WhatsApp ticket comments here; the WhatsApp tab holds the reply box -->
+              <div v-if="commentOnly" class="flex min-w-0 items-center gap-2">
+                <Avatar :image="userImage" :label="userName" size="sm" />
+                <span class="truncate text-base font-medium text-ink-gray-8">
+                  {{ userName }}
+                </span>
+              </div>
               <TabButtons
+                v-else
                 :key="tabsKey"
                 v-model="channel"
                 :options="channelOptions"
@@ -98,7 +120,7 @@
                 <TypingIndicator :ticketId="ticketId" />
               </div>
 
-              <div class="mr-px flex shrink-0 items-center gap-1">
+              <div class="mr-px flex shrink-0 items-center">
                 <Button
                   v-if="!isMobileView"
                   variant="ghost"
@@ -130,7 +152,8 @@
             @keydown.esc.capture="onEscape"
           >
             <div
-              class="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col px-[9px] pt-2"
+              v-if="!commentOnly"
+              class="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col pt-2"
               :class="showEmailBox ? '' : 'invisible'"
             >
               <EmailComposer
@@ -162,12 +185,12 @@
                 <template #actions>
                   <Button
                     variant="ghost"
-                    size="sm"
+                    size="xs"
                     :label="__('Saved replies')"
                     :tooltip="__('Saved replies')"
                     @click="showSavedRepliesSelectorModal = true"
                   >
-                    <template #icon><ZapIcon class="size-4" /></template>
+                    <template #icon><ZapIcon class="size-3.5" /></template>
                   </Button>
                 </template>
                 <!-- Saved reply actions, applied once the reply is sent -->
@@ -182,7 +205,7 @@
               </EmailComposer>
             </div>
             <div
-              class="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col px-[9px] pt-2"
+              class="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col pt-2"
               :class="showCommentBox ? '' : 'invisible'"
             >
               <CommentComposer
@@ -193,7 +216,11 @@
                 :upload-function="uploadFile"
                 :extensions="helpdeskExtensions"
                 :toolbar="compactToolbar"
-                :placeholder="__('@John could you please look into this?')"
+                :placeholder="
+                  commentOnly
+                    ? __('Add a comment')
+                    : __('@John could you please look into this?')
+                "
                 :submit-label="commentSubmitLabel"
                 :submitting="sendComment.loading || mediaUploading"
                 @submit="onCommentSubmit"
@@ -250,6 +277,9 @@ import {
   removeAttachmentFromServer,
   uploadFunction,
 } from "@/utils";
+import type { TicketWhatsApp } from "@/components/whatsapp/useTicketWhatsApp";
+import WhatsAppReplyBox from "@/components/whatsapp/WhatsAppReplyBox.vue";
+import type { WhatsAppMessage } from "@whatsapp/ui";
 import type {
   MentionOption,
   Recipient,
@@ -292,8 +322,12 @@ const props = withDefaults(
   defineProps<{
     ticketId: string;
     doctype?: string;
+    /** Set on a WhatsApp ticket: the composer only comments, replies go on WhatsApp */
+    whatsapp?: TicketWhatsApp | null;
+    /** The WhatsApp tab is open: reply from the inline box, not the floating one */
+    conversation?: boolean;
   }>(),
-  { doctype: "HD Ticket" }
+  { doctype: "HD Ticket", whatsapp: null, conversation: false }
 );
 
 const emit = defineEmits(["update"]);
@@ -310,6 +344,12 @@ const commentComposerRef = ref<InstanceType<typeof CommentComposer> | null>(
   null
 );
 const savedReplyActionsRef = ref<InstanceType<typeof SavedReplyActions>>();
+const inlineReplyBoxRef = ref<InstanceType<typeof WhatsAppReplyBox> | null>(
+  null
+);
+// a WhatsApp ticket replies from the WhatsApp tab, so the composer only comments
+const commentOnly = computed(() => !!props.whatsapp);
+const inConversation = computed(() => props.conversation && !!props.whatsapp);
 
 // ─── Drafts & signature ──────────────────────────────────────
 // declared first, the channel table and the pill read these
@@ -349,6 +389,8 @@ const {
   pill: pillRef,
   root: rootRef,
   column: columnRef,
+  // a held drag that closed the composer reopens the same channel
+  onReopen: () => (channel.value = lastChannel.value),
 });
 
 // ─── Channel & pill ───────────────────────────────────────────
@@ -371,10 +413,11 @@ const channels = {
   },
 };
 
-const channelOptions = (Object.keys(channels) as Channel[]).map((value) => ({
-  label: channels[value].label,
-  value,
-}));
+const channelOptions = computed(() =>
+  (commentOnly.value ? ["comment"] : (Object.keys(channels) as Channel[])).map(
+    (value) => ({ label: channels[value as Channel].label, value })
+  )
+);
 
 const channel = computed({
   get: (): Channel => (showCommentBox.value ? "comment" : "email"),
@@ -405,6 +448,7 @@ for (const [name, { box, composer }] of Object.entries(channels)) {
 
 // Reopen where the agent left off, unless only the other channel holds a draft.
 const nextChannel = computed<Channel>(() => {
+  if (commentOnly.value) return "comment";
   const last = lastChannel.value;
   const other = otherOf(last);
   return !channels[last].hasDraft.value && channels[other].hasDraft.value
@@ -433,7 +477,9 @@ const minimizedLabel = computed(() => {
   }
   if (sendMail.loading || sendComment.loading) return __("Sending…");
   const preview = draft ? htmlToText(draft).trim() : "";
-  return preview || __("Send a reply");
+  return (
+    preview || (commentOnly.value ? __("Add a comment") : __("Send a reply"))
+  );
 });
 
 // ─── Sender identities ────────────────────────────────────────
@@ -476,9 +522,7 @@ const bcc = ref<Recipient[]>([]);
 // ─── Attachments ──────────────────────────────────────────────
 const { isUploading: mediaUploading, track, dropUnused } = useUploadTracker();
 
-// `options` carries the editor's signal and progress callback, which drive the
-// upload's progress ring and its cancel button. The paperclip passes none: its
-// files are sent as attachments, so they stay out of the tracker's cleanup.
+// the editor passes options for its progress ring and cancel; the paperclip's attachments skip the tracker
 function uploadFile(
   file: File,
   options?: { signal?: AbortSignal; onProgress?: (p: unknown) => void }
@@ -577,6 +621,7 @@ function resetRecipients() {
 resetRecipients();
 
 function replyToEmail(data: ReplyPayload) {
+  if (props.whatsapp) return;
   const wasComposing = showEmailBox.value;
   showCommentBox.value = false;
   showEmailBox.value = true;
@@ -602,31 +647,53 @@ function replyToEmail(data: ReplyPayload) {
   });
 }
 
+// the quote button sits on the WhatsApp tab, next to the inline box
+function replyToWhatsApp(message: WhatsAppMessage) {
+  props.whatsapp?.messages.setReplyTo(message);
+  inlineReplyBoxRef.value?.focus();
+}
+
+function openReply() {
+  if (inConversation.value) inlineReplyBoxRef.value?.focus();
+  else if (!commentOnly.value) toggleEmailBox();
+}
+
+function openComment() {
+  if (!inConversation.value) toggleCommentBox();
+}
+
 // ─── Mentions ─────────────────────────────────────────────────
 const agentStore = useAgentStore();
 const { dropdown } = storeToRefs(agentStore);
 const mentionOptions = computed<MentionOption[]>(() => dropdown.value ?? []);
 
 // ─── Shortcuts ───────────────────────────────
-useShortcut("r", () => {
-  toggleEmailBox();
-});
-useShortcut("c", () => {
-  toggleCommentBox();
-});
+useShortcut("r", openReply);
+useShortcut("c", openComment);
 useShortcut("e", () => {
-  openFloatingComposer();
+  if (!inConversation.value) openFloatingComposer();
+});
+
+// the inline box takes over on the WhatsApp tab, so an open window closes without the shrink animation
+watch(inConversation, (inline) => {
+  if (inline) showCommentBox.value = false;
+});
+
+// the palette and onboarding open the email box directly; a WhatsApp ticket has none
+watch(showEmailBox, (open) => {
+  if (!open || !commentOnly.value) return;
+  showEmailBox.value = false;
+  if (inConversation.value) inlineReplyBoxRef.value?.focus();
 });
 
 onMounted(() => {
-  // Published for the command palette, which opens the email box itself
-  // before inserting. See modalStates.ts.
-  replyComposer.value = applySavedReplies;
+  // Published for the command palette (see modalStates.ts); the WhatsApp box publishes its own.
+  if (!props.whatsapp) replyComposer.value = applySavedReplies;
   agentStore.loadOnce();
 });
 
 onBeforeUnmount(() => {
-  replyComposer.value = null;
+  if (replyComposer.value === applySavedReplies) replyComposer.value = null;
   cleanup();
   // the saved drafts still reference what they show, so only what they dropped goes
   dropUnused(
@@ -639,28 +706,15 @@ onBeforeUnmount(() => {
 
 defineExpose({
   replyToEmail,
-  toggleEmailBox,
-  toggleCommentBox,
+  replyToWhatsApp,
+  toggleEmailBox: openReply,
+  toggleCommentBox: openComment,
 });
 </script>
 
 <style>
 .ticket-composer-window[data-state="docked"] {
   border: 1px solid var(--outline-gray-2);
-}
-
-/* stretch the composer's full-width dividers across the column's 9px inset */
-.ticket-composer-window[data-state] .composer-body {
-  margin-inline: -9px;
-  padding-inline: calc(0.625rem + 9px);
-}
-
-.ticket-composer-window[data-state]
-  div:has(> .composer-body)
-  > div:first-child
-  > .border-b:last-child {
-  margin-left: calc(-0.625rem - 9px);
-  margin-right: calc(-0.25rem - 9px);
 }
 
 .ticket-composer-window[data-state="floating"] .composer-body {
