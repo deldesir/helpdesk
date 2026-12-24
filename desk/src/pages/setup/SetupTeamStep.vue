@@ -10,6 +10,7 @@
     </div>
 
     <InviteStep
+      class="invite-step"
       :roles="ROLE_OPTIONS"
       default-role="Agent"
       :send="send"
@@ -30,12 +31,11 @@ import {
   getInviteByEmailRoles,
   handleInviteUserSuccess,
 } from "@/utils";
-import { InviteStep, useOnboarding } from "@framework/ui";
+import { InviteStep } from "@framework/ui";
 import { call } from "frappe-ui";
 import { normalizeEmail, useSetupFlow } from "./setup";
 
 const { invited, next, reportError, setup } = useSetupFlow();
-const { updateOnboardingStep } = useOnboarding("helpdesk") ?? {};
 
 const ROLE_OPTIONS = AGENT_ROLES.map((role) => ({
   label: __(role),
@@ -100,7 +100,16 @@ async function send(role: string, emails: string[]) {
 }
 
 function finish() {
-  if (invited.value.length) updateOnboardingStep?.("invite_agents");
   next();
 }
 </script>
+
+<style scoped>
+/* Temporary: moves into frappe's InviteStep in the next release. */
+.invite-step :deep(.mt-6) {
+  justify-content: flex-end;
+}
+.invite-step :deep(.mt-6 > button:nth-child(2)) {
+  order: -1;
+}
+</style>

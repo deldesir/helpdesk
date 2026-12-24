@@ -7,8 +7,11 @@ import {
   resolutionCell, responseCell, statusCell, subjectCell, textCell,
 } from '@app/components/list/ticketCells'
 import { ROUTES } from '@helpdesk/shared/portalRoutes'
+import { postDownload } from '@helpdesk/shared/utils'
+import { usePage } from '@app/composables/usePage'
 import { navigateTo } from '@app/stores/router'
-import { useSettingsModal } from '@app/stores/settings'
+import { useSession } from '@app/stores/session'
+import { ensureSettings, organizations, settingsLoaded, settingsUser } from '@app/stores/settings'
 import { useViews } from '@app/stores/views'
 
 // permission_query scopes rows to what the requester may see.
@@ -77,8 +80,8 @@ function withLabel(column) {
 }
 
 export default function setup(context) {
-  const settings = useSettingsModal(context)
-  settings.ensureSettings()
+  const session = useSession()
+  ensureSettings()
 
   // Seeded before `useListData`, which fetches on creation.
   const view = useListView(DOCTYPE)
@@ -143,22 +146,35 @@ export default function setup(context) {
   function cellFor(column) {
     // `_seen` holds User docnames, not emails.
     if (column.key === 'subject')
-      return (props) => subjectCell(props, settings.settingsUser.value.name)
+      return (props) => subjectCell(props, settingsUser.value.name)
     return CELLS[column.key] || CELLS_BY_TYPE[column.type] || textCell
   }
 
   const emptyState = computed(() => ({
     title: __('No tickets found'),
-    description: view.filters.conditions.value.length
-      ? __('No tickets match the applied filters. Try adjusting or clearing them.')
-      : __('Tickets you raise will show up here.'),
+    description: __('Tickets you raise will show up here.'),
+    actions: pageActionLabel.value
+      ? [{ label: pageActionLabel.value, iconLeft: 'lucide-plus', onClick: raiseTicket }]
+      : [],
+    onClearFilters: view.filters.conditions.value.length ? clearFilters : undefined,
   }))
 
-  // get_list's permission query limits the export to readable tickets.
+  const pageActionLabel = computed(() =>
+    session.canCreateTicket.value ? session.raiseTicketLabel.value : '',
+  )
+
+  function raiseTicket() {
+    navigateTo(ROUTES.newTicket({ from: 'ticket-list' }))
+  }
+
+  function clearFilters() {
+    view.filters.conditions.value = []
+  }
+
+  // The ticket permission query limits the export to readable tickets.
   function exportTickets({ exportType, names }) {
     const filters = names ? [...view.filters.wire.value, ['name', 'in', names]] : view.filters.wire.value
-    const params = new URLSearchParams({
-      doctype: DOCTYPE,
+    postDownload('/api/method/helpdesk.helpdesk.doctype.hd_ticket.api.export_tickets', {
       title: DOCTYPE,
       file_format_type: exportType,
       fields: JSON.stringify(view.columns.wire.value.map((column) => column.key)),
@@ -166,7 +182,6 @@ export default function setup(context) {
       order_by: view.sort.orderBy.value || 'creation desc',
       view: 'Report',
     })
-    window.location.href = `/api/method/frappe.desk.reportview.export_query?${params}`
   }
 
   function openTicket(row) {
@@ -213,8 +228,10 @@ export default function setup(context) {
   })
 
   return {
-    ...settings,
+    ...usePage(),
     ...views,
+    settingsLoaded,
+    organizations,
     selectedOrganizations,
     selectOrganization,
     filters: view.filters.conditions,
@@ -227,9 +244,8 @@ export default function setup(context) {
     emptyState,
     openTicket,
     exportTickets,
-    pageActionLabel: computed(() => (settings.canCreateTicket.value ? settings.raiseTicketLabel.value : '')),
-    pageActionIcon: 'lucide-plus',
-    onPageAction: () => navigateTo(ROUTES.newTicket({ from: 'ticket-list' })),
+    pageActionLabel,
+    onPageAction: raiseTicket,
     rows: data.rows,
     listLoading: data.loading,
     rowCount: data.rowCount,

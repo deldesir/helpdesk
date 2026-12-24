@@ -1,13 +1,21 @@
 # Copyright (c) 2022, Frappe Technologies and contributors
 # For license information, please see license.txt
 
+from collections import defaultdict
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, get_system_timezone, now_datetime
 
 from helpdesk.helpdesk.doctype.hd_agent_status.hd_agent_status import (
     get_default_agent_status,
+)
+from helpdesk.helpdesk.doctype.hd_working_hours.hd_working_hours import (
+    is_working,
+    without_breaks,
 )
 from helpdesk.utils import capture_event, is_agent_manager, publish_event
 
@@ -43,10 +51,11 @@ class HDAgent(Document):
         if old_doc and old_doc.user_image != self.user_image:
             frappe.set_value("User", self.user, "user_image", self.user_image)
 
-        if self.name == self.user:
-            return
-
+    def autoname(self):
+        # assignment and working hours look agents up by user
         self.name = self.user
+
+    def after_insert(self):
         self.set_user_roles()
 
     def on_update(self):
@@ -68,18 +77,38 @@ class HDAgent(Document):
             frappe.throw(_("Invalid availability"), frappe.ValidationError)
 
     def validate_availability_expiry(self):
-        if not self.availability_expires_on:
+        if self.availability == get_default_agent_status():
+            self.availability_expires_on = None
             return
 
         expiry_changed = self.has_value_changed("availability_expires_on")
-        if (
-            self.has_value_changed("availability") and not expiry_changed
-        ) or self.availability == get_default_agent_status():
-            self.availability_expires_on = None
+        # a new status starts on an end-of-day timer instead of inheriting the old one
+        if self.has_value_changed("availability") and not expiry_changed:
+            self.availability_expires_on = (
+                self.get_end_of_today() if self.can_availability_expire() else None
+            )
+            return
+
+        if not self.availability_expires_on:
             return
 
         if expiry_changed and self.is_availability_expired():
             frappe.throw(_("Pick a time in the future."))
+
+    def can_availability_expire(self) -> bool:
+        category = frappe.db.get_value("HD Agent Status", self.availability, "category")
+        return bool(category) and category != "Active"
+
+    def get_end_of_today(self) -> datetime:
+        """End of today on the agent's clock, in system time like the stored value."""
+        system_timezone = ZoneInfo(get_system_timezone())
+        agent_timezone = ZoneInfo(
+            frappe.db.get_value("User", self.user, "time_zone") or get_system_timezone()
+        )
+        end = datetime.now(agent_timezone).replace(
+            hour=23, minute=59, second=59, microsecond=0
+        )
+        return end.astimezone(system_timezone).replace(tzinfo=None)
 
     def reset_availability(self):
         """Move the agent to the default status. Saves through the controller
@@ -161,6 +190,32 @@ def has_permission(doc: Document, ptype: str, user: str) -> bool:
         return True
 
     return is_agent_manager(user) or doc.user == user
+
+
+def get_agent_working_hours(agents: list[str] | None = None) -> dict[str, list[str]]:
+    """Names of the Working Hours each agent links to; None reads every agent. Agents with none ("Any time") are left out."""
+    if agents == []:
+        return {}
+    filters = {"parenttype": "HD Agent"}
+    if agents is not None:
+        filters["parent"] = ["in", agents]
+    hours = defaultdict(list)
+    for row in frappe.get_all(
+        "HD Agent Working Hours", filters=filters, fields=["parent", "working_hours"]
+    ):
+        hours[row.parent].append(row.working_hours)
+    return dict(hours)
+
+
+def get_shift_states(hours: dict[str, list[str]], at: datetime) -> dict[str, bool]:
+    """
+    Whether each agent of `get_agent_working_hours` works at `at` (union of the agent's HD Working Hours).
+    A break counts as work: it stops only the SLA clock, not assignment.
+    """
+    return {
+        agent: is_working([without_breaks(name) for name in names], at)
+        for agent, names in hours.items()
+    }
 
 
 def reset_expired_availability():

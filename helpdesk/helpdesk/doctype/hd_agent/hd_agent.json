@@ -13,7 +13,8 @@
   "availability",
   "availability_changed_on",
   "availability_changed_by",
-  "availability_expires_on"
+  "availability_expires_on",
+  "working_hours"
  ],
  "fields": [
   {
@@ -44,18 +45,21 @@
    "label": "Image"
   },
   {
+   "depends_on": "eval:!doc.__islocal",
    "fieldname": "availability",
    "fieldtype": "Link",
    "label": "Availability",
    "options": "HD Agent Status"
   },
   {
+   "depends_on": "eval:!doc.__islocal",
    "fieldname": "availability_changed_on",
    "fieldtype": "Datetime",
    "label": "Availability Changed On",
    "read_only": 1
   },
   {
+   "depends_on": "eval:!doc.__islocal",
    "fieldname": "availability_changed_by",
    "fieldtype": "Link",
    "label": "Availability Changed By",
@@ -63,14 +67,23 @@
    "read_only": 1
   },
   {
+   "depends_on": "availability_expires_on",
    "fieldname": "availability_expires_on",
    "fieldtype": "Datetime",
    "label": "Availability Expires On"
+  },
+  {
+   "description": "Empty means any time.",
+   "fieldname": "working_hours",
+   "fieldtype": "Table MultiSelect",
+   "label": "Working Hours",
+   "options": "HD Agent Working Hours",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-09-29 12:00:00.000000",
+ "modified": "2026-12-15 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Helpdesk",
  "name": "HD Agent",
@@ -98,10 +111,28 @@
    "role": "Agent",
    "share": 1,
    "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Agent Manager",
+   "write": 1
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "role": "Agent"
   }
  ],
  "row_format": "Dynamic",
  "search_fields": "agent_name",
+ "show_title_field_in_link": 1,
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],

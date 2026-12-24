@@ -15,6 +15,8 @@ const YEAR = 365 * DAY;
 // Studio portal, outside the desk SPA.
 export const CUSTOMER_PORTAL_ROOT = "/help";
 
+export const isMac = navigator.userAgent.includes("Mac OS X");
+
 /**
  * Delete in its own red group, so the menu draws a divider above it, as
  * frappe-ui marks a danger action.
@@ -518,4 +520,23 @@ export function copyPageLink() {
 export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
   const needle = query.trim().toLowerCase();
   return !needle || fields.join(" ").toLowerCase().includes(needle);
+}
+
+/** Submit a POST form and let the browser download the response, as for an export. */
+export function postDownload(url: string, params: Record<string, string>) {
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = url;
+  const csrfToken = (window as { csrf_token?: string }).csrf_token ?? "";
+  const fields = { ...params, csrf_token: csrfToken };
+  for (const [name, value] of Object.entries(fields)) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+  form.remove();
 }

@@ -7,7 +7,6 @@ ALLOWED_PATHS = [
     "/api/method/login",
     "/api/method/logout",
     "/api/method/frappe.core.doctype.user.user.sign_up",
-    "/api/method/frappe.core.doctype.user.user.verify_password",
     "/api/method/frappe.core.doctype.user.user.test_password_strength",
     "/api/method/frappe.core.doctype.communication.email.mark_email_as_seen",
     "/api/method/frappe.realtime.get_user_info",
@@ -58,22 +57,19 @@ ALLOWED_PATHS = [
     "/api/method/frappe.desk.form.load.getdoctype",
     "/api/method/run_doc_method",
     "/api/method/frappe.core.api.user_invitation.accept_invitation",
-    "/api/method/frappe.core.api.user_invitation.get_pending_invitations",
-    "/api/method/frappe.core.api.user_invitation.cancel_invitation",
-    "/api/method/frappe.core.api.user_invitation.invite_by_email",
-    "/api/method/frappe.desk.reportview.export_query",
     # the Studio portal at /help
     "/api/method/frappe.studio.doctype.studio_page.studio_page.get_page",
     "/api/method/frappe.translate.get_boot_translations",
     "/api/method/frappe.core.api.file.get_max_file_size",
     "/api/method/frappe.desk.form.activity.get_activity_timeline",
     "/api/method/frappe.desk.form.activity.get_more_email_activities",
-    "/api/method/frappe.desk.form.activity.get_more_milestone_activities",
     "/api/method/frappe.core.doctype.user.user.get_timezones",
     "/api/v2/mcp",
     "/api/method/frappe.integrations.oauth2.register_client",
     "/api/method/frappe.integrations.oauth2.introspect_token",
     "/api/method/frappe.integrations.oauth2.revoke_token",
+    # Meta calls the WhatsApp webhook as Guest
+    "/api/method/whatsapp.whatsapp.webhook.handler",
     # Flow server callback; arrives as Guest and checks its own secret
     "/api/method/frappe.flow.daemon.callback.callback",
 ]

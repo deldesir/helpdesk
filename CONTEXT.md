@@ -5,7 +5,7 @@ Agents answer customer tickets and publish a knowledge base that customers and g
 ## Tickets
 
 **Source**:
-The channel a ticket came in through: Email or Portal. A ticket an agent raises from the desk counts as Portal.
+The channel a ticket came in through: Email, Portal or WhatsApp. A ticket an agent raises from the desk counts as Portal.
 _Avoid_: channel, via portal
 
 ## Knowledge base
@@ -47,6 +47,65 @@ The Access shared by every Article in a Category and its Subcategories; Mixed wh
 
 ## SLA
 
-**Working hours**: the hours of a workday, set per weekday on an SLA policy (HD Service Day: start and end time). Only working hours count towards an SLA: due dates (response by, resolution by), elapsed times (first response, resolution, hold, failed by), ticket analytics and the outside-hours banner all skip holidays, non-workdays and the time outside these hours.
+**Working hours**: the hours of a workday, set per weekday on a Working Hours record (HD Service Day rows: start and end time). Only working hours count towards an SLA: due dates (response by, resolution by), elapsed times (first response, resolution, hold, failed by), ticket analytics and the outside-hours banner all skip holidays, non-workdays and the time outside these hours.
 
 **Break**: an optional pause inside a workday, such as lunch, set as a break start and end on that workday's row. A row has at most one break, which must sit strictly inside its working hours. The break is not working time: the SLA clock stops for it everywhere working hours apply, and a ticket raised during it is raised outside working hours. Open tickets pick up a new or changed break the next time they are updated.
+
+**Working Hours** (record): a named set of weekly hours, at most one row per weekday, each with an optional break (HD Working Hours). SLA policies and agents link to records, never copy them. A record can link a holiday list: on its dates the record does not work. An SLA policy links at least one record; its clock runs when any linked record works, each minus its own break and its own holidays. The policy has no day table any more (removed in ADR 0003): a script sets `working_hours` instead.
+_Avoid_: shift (for the record), schedule, calendar
+
+**On shift**: an agent whose linked Working Hours work at this moment. A record's holidays apply: on them its agents are off shift. A break counts as work: it stops only the SLA clock, not assignment. With agent shifts on, only on-shift and "Any time" agents get new tickets: Active first, then Away, then Unavailable.
+_Avoid_: online, available (those are Agent Status)
+
+**"Any time"**: an agent with no Working Hours linked. For assignment they count as on shift at every hour, in the same step as on-shift agents.
+
+**Waiting ticket**: an open team ticket with no agent, because no agent of the team was on shift when it came in. A job every 5 minutes assigns waiting tickets, first due first, also to agents whose shift starts within 30 minutes.
+
+## WhatsApp
+
+**WhatsApp Ticket**:
+A ticket whose **Source** is WhatsApp. Its conversation with the customer happens over WhatsApp, and it has no email thread.
+_Avoid_: WhatsApp chat, conversation
+
+**Business Number**:
+One of the site's WhatsApp numbers, each a WA Account in the whatsapp app. A WhatsApp Ticket belongs to the Business Number it came in on and always replies from it.
+_Avoid_: WhatsApp account, line
+
+**Active WhatsApp Ticket**:
+The one WhatsApp Ticket of a contact on a **Business Number** that is not Closed. A contact has at most one per Business Number; every inbound message from that contact to that number lands on it.
+_Avoid_: open ticket (Resolved tickets are still active)
+
+**Reopen**:
+An inbound message on a Paused or Resolved WhatsApp Ticket moves it back to the reopen status, same as an email reply.
+
+**Closed-Ticket Prompt**:
+The reply sent when a contact whose last WhatsApp Ticket is Closed messages again, asking whether to raise a new ticket.
+
+**WhatsApp Sender**:
+The Contact a WhatsApp number belongs to, matched on mobile or phone. An unknown number becomes a new Contact named after its WhatsApp profile, with no customer or portal user until an agent links one.
+
+**Held Message**:
+An inbound message sent after a **Closed-Ticket Prompt** and before the contact answers it. It belongs to no ticket; choosing "Create new ticket" moves every Held Message onto the new ticket, and the first one becomes its subject and description.
+
+**Reply Window**:
+The 24 hours after the contact's last message, when an agent may send any message. Once it closes, only an approved template can be sent, and the agent is told so before typing.
+
+## Hot spots
+
+Every ticket runs these, so a change gets a full review and keeps their existing tests passing unchanged:
+- The SLA clock: `hd_service_level_agreement.py` (`get_working_hours`, `iter_working_spans`, `calc_time`, `calc_elapsed_time`).
+- Assignment: `overrides/assignment_rule.py`, `hd_team.py` and frappe's `assignment_rule.py`.
+
+## Relationships
+
+- A **Contact** has many **WhatsApp Tickets** over time but at most one **Active WhatsApp Ticket** per **Business Number**
+- Only a Closed ticket triggers the **Closed-Ticket Prompt**; a Paused or Resolved one is **Reopened**
+- Only the contact starts a **WhatsApp Ticket**, by messaging in; agents never open one
+- Email tickets never count as a contact's **Active WhatsApp Ticket**; the two channels stay separate
+- A contact gets one **Closed-Ticket Prompt** until they answer it; "No, thanks" leaves the **Held Messages** unlinked
+- A contact with a portal login sees their **WhatsApp Tickets** on the portal read-only; they reply only on WhatsApp
+- A **WhatsApp Ticket** is never merged or split, with any ticket
+
+## Flagged ambiguities
+
+- "One contact, one ticket" meant one *active* ticket, not one ticket forever.

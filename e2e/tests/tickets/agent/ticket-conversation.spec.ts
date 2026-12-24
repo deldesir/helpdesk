@@ -179,9 +179,9 @@ test("an @mention notifies the agent and the notification opens the comment", as
   await page.getByRole("button", { name: /^Comment \(/ }).click();
 
   await expect
-    .poll(() =>
+    .poll(async () =>
       api.list("Notification Log", {
-        filters: { for_user: personas.agent2.email, document_name: ticket.name, type: "Mention" },
+        filters: { for_user: (await api.userId(personas.agent2.email)), document_name: ticket.name, type: "Mention" },
       })
     )
     .toHaveLength(1);
@@ -196,6 +196,36 @@ test("an @mention notifies the agent and the notification opens the comment", as
   await expect(agent2.locator(`[id="comment:${comment.name}"]`)).toBeInViewport();
 });
 
+test("an open popup closes before the composer does", async ({ page, ticket }) => {
+  await openTicket(page, ticket.name);
+  await openComposer(page, "Comment");
+  const window = page.locator(".ticket-composer-window");
+  const mentions = page.locator(".editor-popover");
+  const outside = () => page.mouse.click(1300, 650);
+
+  await composer(page).click();
+  await composer(page).pressSequentially("@");
+  await expect(mentions).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(mentions).toBeHidden();
+  await expect(window).toBeVisible();
+
+  await composer(page).pressSequentially(" @");
+  await expect(mentions).toBeVisible();
+  await outside();
+  await expect(mentions).toBeHidden();
+  await expect(window).toBeVisible();
+
+  await window.getByRole("button", { name: "More formatting" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await outside();
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(window).toBeVisible();
+
+  await outside();
+  await expect(window).toBeHidden();
+});
+
 test.describe("reactions", () => {
   let restore: () => Promise<unknown>;
   test.beforeAll(async ({ api }) => {
@@ -206,10 +236,10 @@ test.describe("reactions", () => {
   test("reactions roll up into one notification for the author", async ({ api, apiAs, pageAs, ticket }) => {
     const agentApi = await apiAs("agent");
     const name = await addComment(agentApi, ticket.name, `React to me ${uid()}`);
-    const reactionLogs = () =>
+    const reactionLogs = async () =>
       api.list("Notification Log", {
         fields: ["subject"],
-        filters: { for_user: personas.agent.email, type: "Reaction", source_name: name },
+        filters: { for_user: (await api.userId(personas.agent.email)), type: "Reaction", source_name: name },
       });
 
     const agent2 = await pageAs("agent2");

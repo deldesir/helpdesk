@@ -2,13 +2,15 @@
 # See license.txt
 
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.client import set_value as client_set_value
-from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_to_date, now_datetime
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_to_date, get_datetime, get_system_timezone, now_datetime
 
 from helpdesk.api.auth import get_user
+from helpdesk.api.working_hours import get_agents, update_agents
 from helpdesk.helpdesk.doctype.hd_agent.hd_agent import (
     HDAgent,
     reset_expired_availability,
@@ -16,23 +18,24 @@ from helpdesk.helpdesk.doctype.hd_agent.hd_agent import (
 )
 from helpdesk.test_utils import (
     create_user,
+    linked_hours,
     make_agent,
     make_team,
     make_ticket,
+    make_working_hours_from_rows,
     set_agent_availability,
     set_agent_status_enabled,
+    weekday_rows,
 )
 from helpdesk.utils import is_agent_manager
 
 
-class TestHDAgent(FrappeTestCase):
-    test_user = "test_user@test.com"
-
+class TestHDAgent(IntegrationTestCase):
     def setUp(self):
         # Frappe only resets the session user per class, so tests that switch user
         # leak into every later one. Reset both ends, as the rest of the suite does.
         frappe.set_user("Administrator")
-        make_agent(self.test_user, first_name="Test User")
+        self.test_user = make_agent("test_user@test.com", first_name="Test User")
         # Rollback is per-class, so availability leaks between tests. Reset to a
         # known status or "did this change?" assertions depend on test order.
         set_agent_availability(self.test_user, "Active")
@@ -248,14 +251,48 @@ class TestHDAgent(FrappeTestCase):
         with self.assertRaises(frappe.ValidationError):
             set_agent_availability(self.test_user, "Away", past)
 
-    # a new status starts clean instead of inheriting the old timer
-    def test_status_change_drops_the_timer(self):
+    def _assert_expires_at(self, agent: str, expected):
+        stored = get_datetime(self._expires_on(agent)).replace(microsecond=0)
+        self.assertEqual(stored, get_datetime(expected).replace(microsecond=0))
+
+    def _end_of_today(self, agent: str):
+        return frappe.get_doc("HD Agent", agent).get_end_of_today()
+
+    # a new status starts on an end-of-day timer instead of inheriting the old one
+    def test_status_change_resets_the_timer_to_end_of_today(self):
         set_agent_availability(self.test_user, "Away", self._in_an_hour())
         agent = frappe.get_doc("HD Agent", self.test_user)
         agent.availability = "Unavailable"
         agent.save(ignore_permissions=True)
 
-        self.assertIsNone(self._expires_on(self.test_user))
+        self._assert_expires_at(self.test_user, self._end_of_today(self.test_user))
+
+    # the exact payload agentStatus.ts submits for a status change
+    def test_client_set_value_status_change_defaults_to_end_of_today(self):
+        self._set_availability_as(self.test_user, self.test_user, "Away")
+
+        self._assert_expires_at(self.test_user, self._end_of_today(self.test_user))
+
+    # a timer sent with the status wins over the default
+    def test_status_change_keeps_a_timer_sent_with_it(self):
+        in_an_hour = self._in_an_hour()
+        set_agent_availability(self.test_user, "Away", in_an_hour)
+
+        self._assert_expires_at(self.test_user, in_an_hour)
+
+    # end of today is on the agent's clock, then stored in system time
+    def test_end_of_today_follows_the_agent_time_zone(self):
+        frappe.db.set_value("User", self.test_user, "time_zone", "Pacific/Kiritimati")
+        self.addCleanup(frappe.db.set_value, "User", self.test_user, "time_zone", None)
+
+        end = frappe.get_doc("HD Agent", self.test_user).get_end_of_today()
+
+        local_end = end.replace(tzinfo=ZoneInfo(get_system_timezone())).astimezone(
+            ZoneInfo("Pacific/Kiritimati")
+        )
+        self.assertEqual(
+            (local_end.hour, local_end.minute, local_end.second), (23, 59, 59)
+        )
 
     # the timer resets to the default, so the default itself never has one
     def test_default_status_never_keeps_a_timer(self):
@@ -552,6 +589,23 @@ class TestHDAgent(FrappeTestCase):
             pluck="allocated_to",
         )
         self.assertIn(away_user, assignees)
+
+    def test_working_hours_stay_with_an_agent_not_named_after_its_user(self):
+        user = make_agent("misnamed@test.com", first_name="Misnamed")
+        frappe.rename_doc("HD Agent", user, "misnamed-agent", force=True)
+        hours = make_working_hours_from_rows(weekday_rows("09:00:00", "17:00:00")).name
+
+        update_agents(hours, add=["misnamed-agent"])
+
+        self.assertEqual(linked_hours("misnamed-agent"), [hours])
+        self.assertEqual(
+            [agent.name for agent in get_agents(hours)], ["misnamed-agent"]
+        )
+
+    def test_a_new_agent_is_named_after_its_user(self):
+        user = make_agent("named@test.com", first_name="Named")
+        self.assertEqual(frappe.db.get_value("HD Agent", {"user": user}), user)
+        self.assertIn("Agent", frappe.get_roles(user))
 
     def tearDown(self):
         frappe.set_user("Administrator")
